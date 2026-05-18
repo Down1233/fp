@@ -4,7 +4,10 @@ __pycache__/
 /.idea
 /logs
 /storage
-/configs
+/configs/*
+!/configs/_main.cfg
+!/configs/auto_response.cfg
+!/configs/auto_delivery.cfg
 /plugins
 /build
 /dist
