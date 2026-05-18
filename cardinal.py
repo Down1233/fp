@@ -599,6 +599,18 @@ class Cardinal(object):
             FunPayAPI.events.EventTypes.ORDER_STATUS_CHANGED: self.order_status_changed_handlers,
         }
 
+        if self.setup_mode:
+            # In setup mode, just keep the process alive for Telegram bot
+            while self.setup_mode:
+                time.sleep(10)
+            # After setup is complete, re-init and start normally
+            self.__init_account()
+            self.runner = FunPayAPI.Runner(self.account, self.old_mode_enabled)
+            self.__update_profile()
+            Thread(target=self.runner.loop, daemon=True).start()
+            Thread(target=self.lots_raise_loop, daemon=True).start()
+            Thread(target=self.update_session_loop, daemon=True).start()
+
         for event in self.runner.listen(requests_delay=int(self.MAIN_CFG["Other"]["requestsDelay"])):
             if instance_id != self.run_id:
                 break
@@ -696,12 +708,10 @@ class Cardinal(object):
         self.start_time = int(time.time())
         if not self.setup_mode:
             Thread(target=self.runner.loop, daemon=True).start()
-        self.run_handlers(self.pre_start_handlers, (self,))
-        self.run_handlers(self.post_start_handlers, (self,))
-
-        if not self.setup_mode:
             Thread(target=self.lots_raise_loop, daemon=True).start()
             Thread(target=self.update_session_loop, daemon=True).start()
+        self.run_handlers(self.pre_start_handlers, (self,))
+        self.run_handlers(self.post_start_handlers, (self,))
         self.process_events()
 
     def start(self):

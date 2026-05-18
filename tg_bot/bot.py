@@ -8,7 +8,6 @@ import re
 from typing import TYPE_CHECKING
 
 from FunPayAPI import Account
-import FunPayAPI
 from tg_bot.utils import NotificationTypes
 
 if TYPE_CHECKING:
@@ -21,7 +20,6 @@ import random
 import string
 import psutil
 import telebot
-from threading import Thread
 from telebot.apihelper import ApiTelegramException
 import logging
 
@@ -405,18 +403,7 @@ class TGBot:
             self.cardinal.save_config(self.cardinal.MAIN_CFG, "configs/_main.cfg")
             self.cardinal.account = new_account
             self.cardinal.setup_mode = False
-            try:
-                self.cardinal._Cardinal__init_account()
-                self.cardinal.runner = FunPayAPI.Runner(self.cardinal.account, self.cardinal.old_mode_enabled)
-                self.cardinal._Cardinal__update_profile()
-                Thread(target=self.cardinal.runner.loop, daemon=True).start()
-                Thread(target=self.cardinal.lots_raise_loop, daemon=True).start()
-                Thread(target=self.cardinal.update_session_loop, daemon=True).start()
-            except:
-                logger.warning("Произошла ошибка при инициализации FunPay")
-                logger.debug("TRACEBACK", exc_info=True)
-                self.bot.send_message(m.chat.id, _("cookie_error"))
-                return
+            # process_events() loop will detect setup_mode=False and init FunPay
             accs = f" (<a href='https://funpay.com/users/{new_account.id}/'>{new_account.username}</a>)"
         elif new_account.id == self.cardinal.account.id or self.cardinal.account.id is None:
             one_acc = True
