@@ -100,91 +100,23 @@ print(f"{Fore.MAGENTA}{Style.BRIGHT} * Донат: {Fore.BLUE}{Style.BRIGHT}t.me
 print(f"{Fore.MAGENTA}{Style.BRIGHT} * Telegram-чат: {Fore.BLUE}{Style.BRIGHT}t.me/funpay_cardinal")
 
 if not os.path.exists("configs/_main.cfg"):
-    # Check for BOT_TOKEN env var (BotHost and similar services)
-    env_token = os.environ.get("BOT_TOKEN") or os.environ.get("TELEGRAM_BOT_TOKEN") or os.environ.get("TOKEN")
-    if env_token:
-        # Create minimal config with env token, golden_key will be set via Telegram
-        from configparser import ConfigParser
-        cfg = ConfigParser(delimiters=(":",), interpolation=None)
-        cfg.optionxform = str
-        cfg.read_dict({
-            "FunPay": {
-                "golden_key": "",
-                "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-                "autoRaise": "0",
-                "autoResponse": "0",
-                "autoDelivery": "0",
-                "multiDelivery": "0",
-                "autoRestore": "0",
-                "autoDisable": "0",
-                "oldMsgGetMode": "0",
-                "keepSentMessagesUnread": "0",
-                "locale": "ru"
-            },
-            "Telegram": {
-                "enabled": "1",
-                "token": env_token,
-                "secretKeyHash": "setup",
-                "blockLogin": "0",
-                "proxy": ""
-            },
-            "BlockList": {
-                "blockDelivery": "0",
-                "blockResponse": "0",
-                "blockNewMessageNotification": "0",
-                "blockNewOrderNotification": "0",
-                "blockCommandNotification": "0"
-            },
-            "NewMessageView": {
-                "includeMyMessages": "1",
-                "includeFPMessages": "1",
-                "includeBotMessages": "0",
-                "notifyOnlyMyMessages": "0",
-                "notifyOnlyFPMessages": "0",
-                "notifyOnlyBotMessages": "0",
-                "showImageName": "1"
-            },
-            "Greetings": {
-                "ignoreSystemMessages": "0",
-                "onlyNewChats": "0",
-                "sendGreetings": "0",
-                "greetingsText": "Привет, $chat_name!",
-                "greetingsCooldown": "2"
-            },
-            "OrderConfirm": {
-                "watermark": "1",
-                "sendReply": "0",
-                "replyText": "$username, спасибо за подтверждение заказа $order_id!"
-            },
-            "ReviewReply": {
-                "star1Reply": "0",
-                "star2Reply": "0",
-                "star3Reply": "0",
-                "star4Reply": "0",
-                "star5Reply": "0",
-                "star1ReplyText": "",
-                "star2ReplyText": "",
-                "star3ReplyText": "",
-                "star4ReplyText": "",
-                "star5ReplyText": ""
-            },
-            "Proxy": {
-                "enable": "0",
-                "proxy": "",
-                "check": "0"
-            },
-            "Other": {
-                "watermark": "",
-                "requestsDelay": "4",
-                "language": "ru"
-            }
-        })
-        with open("configs/_main.cfg", "w", encoding="utf-8") as f:
-            cfg.write(f)
-        logger.info("$CYANКонфиг создан с токеном из переменной окружения. Golden_key нужно указать через Telegram бота.")  # locale
-    else:
-        first_setup()
-        sys.exit()
+    first_setup()
+    sys.exit()
+
+# Override Telegram token from env vars (BotHost and similar services)
+env_token = os.environ.get("BOT_TOKEN") or os.environ.get("TELEGRAM_BOT_TOKEN") or os.environ.get("TOKEN")
+if env_token:
+    from configparser import ConfigParser
+    cfg = ConfigParser(delimiters=(":",), interpolation=None)
+    cfg.optionxform = str
+    cfg.read("configs/_main.cfg")
+    cfg.set("Telegram", "enabled", "1")
+    cfg.set("Telegram", "token", env_token)
+    if not cfg["Telegram"].get("secretKeyHash") or cfg["Telegram"]["secretKeyHash"] in ("", "placeholder"):
+        cfg.set("Telegram", "secretKeyHash", "setup")
+    with open("configs/_main.cfg", "w", encoding="utf-8") as f:
+        cfg.write(f)
+    logger.info("$CYANТокен Telegram взят из переменной окружения.")  # locale
 
 if sys.platform == "linux" and os.getenv('FPC_IS_RUNNIG_AS_SERVICE', '0') == '1':
     import getpass
