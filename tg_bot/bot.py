@@ -8,6 +8,7 @@ import re
 from typing import TYPE_CHECKING
 
 from FunPayAPI import Account
+import FunPayAPI
 from tg_bot.utils import NotificationTypes
 
 if TYPE_CHECKING:
@@ -20,6 +21,7 @@ import random
 import string
 import psutil
 import telebot
+from threading import Thread
 from telebot.apihelper import ApiTelegramException
 import logging
 
@@ -292,6 +294,30 @@ class TGBot:
         lang = m.from_user.language_code
         if m.chat.type != "private" or (self.attempts.get(m.from_user.id, 0) >= 5) or m.text is None:
             return
+
+        # Setup mode: first user to send password becomes admin
+        if self.cardinal.setup_mode:
+            # In setup mode, any message is treated as password attempt
+            password = m.text.strip()
+            if len(password) < 8 or password.lower() == password or password.upper() == password or not any(
+                    [i.isdigit() for i in password]):
+                self.bot.send_message(m.chat.id,
+                    "⚠️ Режим настройки! Придумай пароль (8+ символов, заглавные, строчные буквы и цифра):")
+                return
+            from Utils.cardinal_tools import hash_password
+            self.cardinal.MAIN_CFG.set("Telegram", "secretKeyHash", hash_password(password))
+            self.cardinal.save_config(self.cardinal.MAIN_CFG, "configs/_main.cfg")
+            self.authorized_users[m.from_user.id] = {}
+            utils.save_authorized_users(self.authorized_users)
+            if str(m.chat.id) not in self.notification_settings:
+                self.notification_settings[str(m.chat.id)] = self.__default_notification_settings.copy()
+                self.notification_settings[str(m.chat.id)][NotificationTypes.critical] = 1
+                utils.save_notification_settings(self.notification_settings)
+            self.bot.send_message(m.chat.id, "✅ Пароль установлен! Теперь отправь свой <b>golden_key</b> от FunPay (32 символа):")
+            self.set_state(m.chat.id, m.message_id, m.from_user.id, CBT.CHANGE_GOLDEN_KEY)
+            logger.warning(f"Пользователь @{m.from_user.username} установил пароль в режиме настройки")
+            return
+
         if not self.cardinal.block_tg_login and \
                 cardinal_tools.check_password(m.text, self.cardinal.MAIN_CFG["Telegram"]["secretKeyHash"]):
             self.send_notification(text=_("access_granted_notification", m.from_user.username, m.from_user.id),
@@ -329,6 +355,13 @@ class TGBot:
         """
         Отправляет основное меню настроек (новым сообщением).
         """
+        if self.cardinal.setup_mode:
+            self.bot.send_message(m.chat.id,
+                "🔧 <b>Режим настройки FunPayCardinal</b>\n\n"
+                "Бот запущен, но golden_key от FunPay ещё не указан.\n\n"
+                "1️⃣ Сначала придумай <b>пароль</b> (8+ символов, заглавные, строчные буквы и хотя бы одна цифра) и отправь его сюда.\n"
+                "2️⃣ Затем отправь <b>golden_key</b> от FunPay (32 символа, найти можно в EditThisCookie).")
+            return
         self.bot.send_message(m.chat.id, _("desc_main"), reply_markup=skb.SETTINGS_SECTIONS())
 
     def send_profile(self, m: Message):
@@ -366,7 +399,26 @@ class TGBot:
             return
 
         one_acc = False
-        if new_account.id == self.cardinal.account.id or self.cardinal.account.id is None:
+        if self.cardinal.setup_mode:
+            # First time setup - initialize FunPay connection
+            self.cardinal.MAIN_CFG.set("FunPay", "golden_key", golden_key)
+            self.cardinal.save_config(self.cardinal.MAIN_CFG, "configs/_main.cfg")
+            self.cardinal.account = new_account
+            self.cardinal.setup_mode = False
+            try:
+                self.cardinal._Cardinal__init_account()
+                self.cardinal.runner = FunPayAPI.Runner(self.cardinal.account, self.cardinal.old_mode_enabled)
+                self.cardinal._Cardinal__update_profile()
+                Thread(target=self.cardinal.runner.loop, daemon=True).start()
+                Thread(target=self.cardinal.lots_raise_loop, daemon=True).start()
+                Thread(target=self.cardinal.update_session_loop, daemon=True).start()
+            except:
+                logger.warning("Произошла ошибка при инициализации FunPay")
+                logger.debug("TRACEBACK", exc_info=True)
+                self.bot.send_message(m.chat.id, _("cookie_error"))
+                return
+            accs = f" (<a href='https://funpay.com/users/{new_account.id}/'>{new_account.username}</a>)"
+        elif new_account.id == self.cardinal.account.id or self.cardinal.account.id is None:
             one_acc = True
             self.cardinal.account.golden_key = golden_key
             try:
@@ -1093,6 +1145,11 @@ class TGBot:
         Регистрирует хэндлеры всех команд.
         """
         self.mdw_handler(self.setup_chat_notifications, update_types=['message'])
+
+        # In setup mode, /start must be handled before reg_admin
+        if self.cardinal.setup_mode:
+            self.msg_handler(self.send_settings_menu, commands=["menu", "start"])
+
         self.msg_handler(self.reg_admin, func=lambda msg: msg.from_user.id not in self.authorized_users,
                          content_types=['text', 'document', 'photo', 'sticker'])
         self.cbq_handler(self.ignore_unauthorized_users, lambda c: c.from_user.id not in self.authorized_users)
@@ -1100,7 +1157,8 @@ class TGBot:
         self.msg_handler(self.run_file_handlers, content_types=["photo", "document"],
                          func=lambda m: self.is_file_handler(m))
 
-        self.msg_handler(self.send_settings_menu, commands=["menu", "start"])
+        if not self.cardinal.setup_mode:
+            self.msg_handler(self.send_settings_menu, commands=["menu", "start"])
         self.msg_handler(self.send_profile, commands=["profile"])
         self.msg_handler(self.act_change_cookie, commands=["change_cookie", "golden_key"])
         self.msg_handler(self.change_cookie, func=lambda m: self.check_state(m.chat.id, m.from_user.id,

@@ -125,9 +125,10 @@ class Cardinal(object):
                 if self.MAIN_CFG["Proxy"].getboolean("check") and not cardinal_tools.check_proxy(self.proxy):
                     sys.exit()
 
-        self.account = FunPayAPI.Account(self.MAIN_CFG["FunPay"]["golden_key"],
+        self.account = FunPayAPI.Account(self.MAIN_CFG["FunPay"]["golden_key"] or "placeholder",
                                          self.MAIN_CFG["FunPay"]["user_agent"],
                                          proxy=self.proxy)
+        self.setup_mode = not self.MAIN_CFG["FunPay"]["golden_key"]  # True if golden_key is empty
         self.runner: FunPayAPI.Runner | None = None
         self.telegram: tg_bot.bot.TGBot | None = None
 
@@ -678,9 +679,12 @@ class Cardinal(object):
 
             Thread(target=self.telegram.run, daemon=True).start()
 
-        self.__init_account()
-        self.runner = FunPayAPI.Runner(self.account, self.old_mode_enabled)
-        self.__update_profile()
+        if self.setup_mode:
+            logger.info("$CYANРежим настройки: golden_key не указан. Отправь /start боту в Telegram для настройки.")  # locale
+        else:
+            self.__init_account()
+            self.runner = FunPayAPI.Runner(self.account, self.old_mode_enabled)
+            self.__update_profile()
         self.run_handlers(self.post_init_handlers, (self,))
         return self
 
@@ -690,12 +694,14 @@ class Cardinal(object):
         """
         self.run_id += 1
         self.start_time = int(time.time())
-        Thread(target=self.runner.loop, daemon=True).start()
+        if not self.setup_mode:
+            Thread(target=self.runner.loop, daemon=True).start()
         self.run_handlers(self.pre_start_handlers, (self,))
         self.run_handlers(self.post_start_handlers, (self,))
 
-        Thread(target=self.lots_raise_loop, daemon=True).start()
-        Thread(target=self.update_session_loop, daemon=True).start()
+        if not self.setup_mode:
+            Thread(target=self.lots_raise_loop, daemon=True).start()
+            Thread(target=self.update_session_loop, daemon=True).start()
         self.process_events()
 
     def start(self):
